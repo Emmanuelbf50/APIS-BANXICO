@@ -1,0 +1,192 @@
+---
+title: "INEGI_BANXICO APIS"
+author: "Emmanuel Bonilla Flores"
+date: "2025-08-27"
+output: html_document
+---
+
+```{r}
+# Librerias Necesarias
+library(tidyverse)
+library(jsonlite)      
+library(httr)
+```
+
+```{r}
+# Ejemplo para una Serie
+
+token<-"0ddd85b4752bbbe97f7c261e23fe599256e6d34b71b667f257bfdd3d20909555"
+serie<-"SL11298"
+
+# formato yyyy-MM-dd
+inicio<-"2015-01-01"
+fin<-"2025-01-01"
+
+# URL con la que se tiene acceso
+url <- paste0(
+  "https://www.banxico.org.mx/SieAPIRest/service/v1/series/", 
+  serie, 
+  "/datos/?token=", token)
+
+# Extraer la información
+respuesta <- GET(url)
+datos_banxico <- fromJSON(content(respuesta, "text", encoding = "UTF-8"))
+datos_banxico <- datos_banxico$bmx$series$datos[[1]]
+
+# Crear un data frame con las columnas de fecha y los datos de interés
+ejemplo<-data.frame(Fecha = parse_date(datos_banxico$fecha,"%d/%m/%Y",na = "N/E"),
+                             dato = parse_number(datos_banxico$dato,na = "N/E"))
+
+# Filtrar los datos para el periodo que se estableció
+ejemplo<-ejemplo %>%
+         filter(inicio<=Fecha) %>%
+         filter(fin > Fecha)
+
+# Cambiar el nombre de la columna por la abreviatura de la variable         
+colnames(ejemplo)<-c("Fecha",abreviaturas$Abreviatura[match(serie,abreviaturas$Indicador)])
+```
+
+```{r}
+# Función que devuelve un data frame con los datos del indicador macroeconómico
+# para el SPI de Banxico, solo se necesita el número de serie (ID).
+
+serie_datos_banxico<-function(ID_serie){
+  
+  token_banxico<-"0ddd85b4752bbbe97f7c261e23fe599256e6d34b71b667f257bfdd3d20909555"
+  
+  # formato yyyy-MM-dd
+  fecha_inicial<-"2015-01-01"
+  fecha_final<-"2025-01-01"
+
+  # URL con la que se tiene acceso a la información
+  url_banxico <- paste0(
+    "https://www.banxico.org.mx/SieAPIRest/service/v1/series/", 
+    ID_serie, 
+    "/datos/?token=", token_banxico)
+
+  # Extraer la información
+  respuesta_banxico <- GET(url_banxico)
+  flujo_datos <- fromJSON(content(respuesta_banxico, "text", encoding = "UTF-8"))
+  flujo_datos <- flujo_datos$bmx$series$datos[[1]]
+  
+  # Crear un data frame con las columnas de fecha y los datos de interés
+  datos_banxico_mensual<-data.frame(Fecha = parse_date(flujo_datos$fecha,"%d/%m/%Y",na = "N/E"),
+                             Datos = parse_number(flujo_datos$dato,na = "N/E"))
+
+  # Filtrar los datos para el periodo que se estableció
+  datos_banxico_mensual<-datos_banxico_mensual %>%
+                        filter(fecha_inicial<=Fecha) %>%
+                        filter(fecha_final > Fecha) %>%
+                        select(Datos)
+
+  # Cambiar el nombre de la columna por la abreviatura de la variable
+  colnames(datos_banxico_mensual)<-c(abreviaturas$Abreviatura[match(ID_serie,abreviaturas$Indicador)])
+  
+  # regresar el data frame con una columna,la de los datos de la variable
+  return(datos_banxico_mensual)   
+}
+```
+
+```{r}
+# Función que devuelve un data frame con los datos del indicador macroeconómico
+# para el SPI de INEGI, solo se necesita el número(key).
+
+serie_datos_INEGI<-function(key){
+  
+token<-"02d7a14b-806d-405e-add8-0f6a387277fe"
+# formato yyyy-MM-dd
+fecha_inicial<-"2015-01-01"
+fecha_final<-"2025-01-01"
+
+# URL con la que se tiene acceso a la información
+url_INEGI <- paste0("https://www.inegi.org.mx/app/api/indicadores/desarrolladores/jsonxml/INDICATOR/",
+                      key,"/es/0700/false/BIE/2.0/",token,"?type=json")
+
+  # Extraer la información
+respuesta_INEGI <- GET(url_INEGI)
+datosGenerales<-content(respuesta_INEGI,"text")
+flujoDatos<-paste(datosGenerales,collapse = " ")
+
+# Obtención de la lista de observaciones 
+flujoDatos<-fromJSON(flujoDatos)
+flujoDatos<-flujoDatos$Series$OBSERVATIONS[[1]]
+
+# Filtrar por la fecha
+datos_INEGI<-flujoDatos %>%
+             arrange(TIME_PERIOD) %>%
+             filter(fecha_inicial<=TIME_PERIOD) %>%
+             filter(fecha_final>TIME_PERIOD) %>%
+             select(OBS_VALUE) %>%
+             mutate(OBS_VALUE=parse_number(OBS_VALUE))
+
+# Cambiar el nombre de la columna por la abreviatura de la variable
+colnames(datos_INEGI)<-c(abreviaturas$Abreviatura[match(key,abreviaturas$Indicador)])
+
+return(datos_INEGI)  # regresar el data frame con una columna, la de los datos de la variable
+}
+```
+
+
+```{r}
+# Función para datos Trimestrales del INEGI
+
+serie_datos_INEGI_trim<-function(key){
+  
+token<-"02d7a14b-806d-405e-add8-0f6a387277fe"
+
+# formato yyyy-MM
+fecha_inicial<-"2014/04"  # Se necesita un trimestre anterior al del periodo establecido
+fecha_final<-"2025/01"
+
+# URL de acceso
+url_INEGI <- paste0("https://www.inegi.org.mx/app/api/indicadores/desarrolladores/jsonxml/INDICATOR/",
+                      key,"/es/0700/false/BIE/2.0/",token,"?type=json")
+
+# Extraer la información
+respuesta_INEGI <- GET(url_INEGI)
+datosGenerales<-content(respuesta_INEGI,"text")
+flujoDatos<-paste(datosGenerales,collapse = " ")
+
+# Obtención de la lista de observaciones 
+flujoDatos<-fromJSON(flujoDatos)
+flujoDatos<-flujoDatos$Series$OBSERVATIONS[[1]]
+
+# Filtrar por la fecha y elegir solo los datos de la variable
+datos_INEGI<-flujoDatos %>%
+             arrange(TIME_PERIOD) %>%
+             filter(fecha_inicial<=TIME_PERIOD) %>%
+             filter(fecha_final>TIME_PERIOD) %>%
+             select(OBS_VALUE) %>%
+             mutate(OBS_VALUE=parse_number(OBS_VALUE))
+
+# INTERPOLACIÓN
+
+valores<-c()  # vector para ir guardando los valores nuevos
+
+# Ciclo For para recorrer los 40 datos conocidos
+for(k in 2:length(datos_INEGI$OBS_VALUE)){
+dato_mes1<-datos_INEGI$OBS_VALUE[k-1]    # dato conocido (extremo izquierdo)
+dato_mes4<-datos_INEGI$OBS_VALUE[k]      # dato conocido (extremo derecho)  
+
+# Calcular valores de los meses intermedios usando approx
+dato_mes2<-approx(c(1,4),c(dato_mes1,dato_mes4),xout=2)$y
+dato_mes3<-approx(c(1,4),c(dato_mes1,dato_mes4),xout=3)$y
+valores<-c(valores,dato_mes1,dato_mes2,dato_mes3,dato_mes4)  # guardar los valores
+}
+valores<-unique(valores) # conservar solo los valores únicos ya que se repiten los
+                         # ya conocidos
+
+# Se tiene que eliminar el primer dato ya que es de un periodo anterior al establecido,
+# el cual es necesario para interpolar
+valores<-valores[-1]     
+
+# Crear el data frame con las 120 observaciones
+datos_INEGI_mensual<-data.frame(OBS_VALUE=valores)
+
+# Cambiar el nombre de la columna por la abreviatura de la variable
+colnames(datos_INEGI_mensual)<-c(abreviaturas$Abreviatura[match(key,abreviaturas$Indicador)])
+
+return(datos_INEGI_mensual)  # devolver el data frame
+}
+
+```
